@@ -154,7 +154,7 @@ class CozeAPIClient:
                 # SSE
                 buffer = ""
                 event_type = None
-                event_data = None
+                data_lines: list[str] = []
 
                 async for chunk in response.content:
                     if chunk:
@@ -163,22 +163,21 @@ class CozeAPIClient:
                         buffer = lines[-1]
 
                         for line in lines[:-1]:
-                            line = line.strip()
-
+                            line = line.removesuffix("\r")
                             if not line:
-                                if event_type and event_data:
-                                    yield {"event": event_type, "data": event_data}
-                                    event_type = None
-                                    event_data = None
-                            elif line.startswith("event:"):
-                                event_type = line[6:].strip()
-                            elif line.startswith("data:"):
-                                data_str = line[5:].strip()
-                                if data_str and data_str != "[DONE]":
+                                data_str = "\n".join(data_lines)
+                                if event_type and data_str and data_str != "[DONE]":
                                     try:
                                         event_data = json.loads(data_str)
                                     except json.JSONDecodeError:
                                         event_data = {"content": data_str}
+                                    yield {"event": event_type, "data": event_data}
+                                event_type = None
+                                data_lines.clear()
+                            elif line.startswith("event:"):
+                                event_type = line[6:].strip()
+                            elif line.startswith("data:"):
+                                data_lines.append(line[5:].removeprefix(" "))
 
         except TimeoutError:
             raise Exception(f"Coze API 流式请求超时 ({timeout}秒)")
